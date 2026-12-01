@@ -227,7 +227,9 @@ export async function generateQuotationPdfDoc(
   const rightColW = contentWidth - leftColW - 6;
 
   const cust = quotation.customer;
-  const addressLines = cust.address ? doc.splitTextToSize(cust.address, leftColW - 9) : [];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const addressLines = cust.address ? doc.splitTextToSize(cust.address, leftColW - 10) : [];
   const leftMetaLines: string[] = [];
   if (cust.contactPerson) {
     leftMetaLines.push(
@@ -244,8 +246,28 @@ export async function generateQuotationPdfDoc(
     .join('   |   ');
   if (gstState) leftMetaLines.push(gstState);
 
+  const proposalRows: [string, string][] = [
+    ['Reference No.', quotation.referenceNumber || 'Direct Enquiry'],
+    ['Prepared By', quotation.preparedBy || settings.contactPerson || 'Rinkesh Patel'],
+    ['Contact Phone', settings.phone || '—'],
+    ['Currency', 'Indian Rupees (INR)'],
+    ['Tax Regime', quotation.gstEnabled ? 'GST Applicable' : 'Without GST'],
+    ['Total Services', `${quotation.services.length} Scope Item(s)`],
+  ];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.9);
+  const wrappedProposalRows = proposalRows.map(([label, val]) => ({
+    label,
+    lines: (doc.splitTextToSize(val, rightColW - 31) as string[]).slice(0, 2),
+  }));
+  const measuredRightH =
+    14 +
+    wrappedProposalRows.reduce((sum, r) => sum + Math.max(1, r.lines.length) * 4.2 + 1, 0) +
+    2;
+
   const measuredLeftH = 16 + addressLines.length * 4.2 + leftMetaLines.length * 4.8 + 4;
-  const boxHeight = Math.max(40, measuredLeftH);
+  const boxHeight = Math.max(40, measuredLeftH, measuredRightH);
 
   doc.setFillColor(...WHITE);
   doc.setDrawColor(...BORDER_LIGHT);
@@ -299,36 +321,36 @@ export async function generateQuotationPdfDoc(
   doc.text('REFERENCE & PROPOSAL DETAILS', rightColX + 5.5, ry);
   ry += 6;
 
-  const proposalRows: [string, string][] = [
-    ['Reference No.', quotation.referenceNumber || 'Direct Enquiry'],
-    ['Prepared By', quotation.preparedBy || settings.contactPerson || 'Rinkesh Patel'],
-    ['Contact Phone', settings.phone || '—'],
-    ['Currency', 'Indian Rupees (INR)'],
-    ['Tax Regime', quotation.gstEnabled ? 'GST Applicable' : 'Without GST'],
-    ['Total Services', `${quotation.services.length} Scope Item(s)`],
-  ];
-
-  proposalRows.forEach(([label, val]) => {
+  wrappedProposalRows.forEach(({ label, lines }) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.9);
     doc.setTextColor(...SLATE_MUTED);
     doc.text(`${label}:`, rightColX + 5.5, ry);
 
     doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.9);
     doc.setTextColor(...SLATE_DARK);
-    const valClip = doc.splitTextToSize(val, rightColW - 28)[0] || '';
-    doc.text(valClip, rightColX + 27, ry);
-    ry += 5;
+    lines.forEach((line, lIdx) => {
+      doc.text(line, rightColX + 27, ry + lIdx * 4.0);
+    });
+    ry += Math.max(1, lines.length) * 4.0 + 1.1;
   });
 
   cursorY = customerBoxY + boxHeight + 8;
 
-  // Subject Band
-  const subjectLines = doc.splitTextToSize(
-    quotation.subject || 'Industrial Condition Monitoring & Reliability Services',
-    contentWidth - 28
-  );
-  const subjectBoxH = Math.max(12, subjectLines.length * 4.8 + 6);
+  // Subject Band — set exact 9.5pt bold font BEFORE splitTextToSize so wrapping never overflows
+  const subjectText =
+    (quotation.subject || 'Industrial Condition Monitoring & Reliability Services').trim();
+  const subjectTextX = marginX + 25;
+  const subjectMaxWidth = contentWidth - 30; // 25mm left offset + 5mm right inner padding
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  const subjectLines = doc.splitTextToSize(subjectText, subjectMaxWidth) as string[];
+  const subjectLineH = 4.7;
+  const subjectBoxH =
+    subjectLines.length <= 1 ? 12 : Math.max(15, subjectLines.length * subjectLineH + 6.8);
+  const subjectFirstLineY = subjectLines.length <= 1 ? cursorY + 7.2 : cursorY + 6.8;
+
   doc.setFillColor(...SURFACE_TINT);
   doc.setDrawColor(...BORDER_LIGHT);
   doc.roundedRect(marginX, cursorY, contentWidth, subjectBoxH, 1.5, 1.5, 'FD');
@@ -338,12 +360,14 @@ export async function generateQuotationPdfDoc(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(...NAVY);
-  doc.text('SUBJECT:', marginX + 6, cursorY + 6.8);
+  doc.text('SUBJECT:', marginX + 6, subjectFirstLineY);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...SLATE_DARK);
-  doc.text(subjectLines, marginX + 25, cursorY + 6.8);
+  subjectLines.forEach((line, idx) => {
+    doc.text(line, subjectTextX, subjectFirstLineY + idx * subjectLineH);
+  });
 
   cursorY += subjectBoxH + 10;
 
