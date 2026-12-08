@@ -2,22 +2,27 @@ import React, { useState } from 'react';
 import { Menu } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
+import { PurchaseOrderPreviewModal } from './components/PurchaseOrderPreviewModal';
 import { QuotationPreviewModal } from './components/QuotationPreviewModal';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
+import { AllPurchaseOrdersPage } from './pages/AllPurchaseOrdersPage';
 import { AllQuotationsPage } from './pages/AllQuotationsPage';
 import { CompanySettingsPage } from './pages/CompanySettingsPage';
+import { CreatePurchaseOrderPage } from './pages/CreatePurchaseOrderPage';
 import { CreateQuotationPage } from './pages/CreateQuotationPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ServiceLibraryPage } from './pages/ServiceLibraryPage';
-import { AppRoute, Customer, Quotation } from './types/quotation';
+import { AppRoute, Customer, PurchaseOrder, Quotation } from './types/quotation';
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
   dashboard: 'Dashboard',
   create: 'Create Quotation',
   quotations: 'All Quotations',
+  create_po: 'Create Purchase Order',
+  purchase_orders: 'All Purchase Orders',
   customers: 'Customers',
   services: 'Service Library',
   settings: 'Company Settings',
@@ -32,6 +37,10 @@ const AppShell: React.FC = () => {
   const [viewingQuotation, setViewingQuotation] = useState<Quotation | null>(null);
   const [editingQuotation, setEditingQuotation] = useState<Quotation | null>(null);
   const [preselectedCustomer, setPreselectedCustomer] = useState<Customer | null>(null);
+
+  const [viewingPO, setViewingPO] = useState<PurchaseOrder | null>(null);
+  const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
+  const [preselectedCustomerForPO, setPreselectedCustomerForPO] = useState<Customer | null>(null);
 
   if (authLoading) {
     return (
@@ -56,6 +65,10 @@ const AppShell: React.FC = () => {
       setEditingQuotation(null);
       setPreselectedCustomer(null);
     }
+    if (route === 'create_po' && activeRoute !== 'create_po') {
+      setEditingPO(null);
+      setPreselectedCustomerForPO(null);
+    }
     setActiveRoute(route);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -71,6 +84,20 @@ const AppShell: React.FC = () => {
     setEditingQuotation(null);
     setPreselectedCustomer(customer);
     setActiveRoute('create');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleEditPO = (po: PurchaseOrder) => {
+    setPreselectedCustomerForPO(null);
+    setEditingPO(po);
+    setActiveRoute('create_po');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleCreatePOForCustomer = (customer: Customer) => {
+    setEditingPO(null);
+    setPreselectedCustomerForPO(customer);
+    setActiveRoute('create_po');
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
@@ -121,6 +148,10 @@ const AppShell: React.FC = () => {
               onViewQuotation={setViewingQuotation}
               onEditQuotation={handleEditQuotation}
               onViewAllQuotations={() => handleNavigate('quotations')}
+              onCreateNewPO={() => handleNavigate('create_po')}
+              onViewPO={setViewingPO}
+              onEditPO={handleEditPO}
+              onViewAllPOs={() => handleNavigate('purchase_orders')}
             />
           )}
 
@@ -148,10 +179,37 @@ const AppShell: React.FC = () => {
             />
           )}
 
+          {activeRoute === 'create_po' && (
+            <CreatePurchaseOrderPage
+              editingPO={editingPO}
+              preselectedCustomer={preselectedCustomerForPO}
+              onSaved={() => {
+                setEditingPO(null);
+                setPreselectedCustomerForPO(null);
+                setActiveRoute('purchase_orders');
+              }}
+              onCancelEdit={() => {
+                setEditingPO(null);
+                setPreselectedCustomerForPO(null);
+                setActiveRoute('purchase_orders');
+              }}
+            />
+          )}
+
+          {activeRoute === 'purchase_orders' && (
+            <AllPurchaseOrdersPage
+              onCreateNew={() => handleNavigate('create_po')}
+              onView={setViewingPO}
+              onEdit={handleEditPO}
+            />
+          )}
+
           {activeRoute === 'customers' && (
             <CustomersPage
               onViewQuotation={setViewingQuotation}
               onCreateQuotationForCustomer={handleCreateForCustomer}
+              onViewPO={setViewingPO}
+              onCreatePOForCustomer={handleCreatePOForCustomer}
             />
           )}
 
@@ -167,6 +225,14 @@ const AppShell: React.FC = () => {
         settings={settings}
         onClose={() => setViewingQuotation(null)}
         onEdit={handleEditQuotation}
+      />
+
+      {/* Full-Screen Purchase Order Preview Modal */}
+      <PurchaseOrderPreviewModal
+        purchaseOrder={viewingPO}
+        settings={settings}
+        onClose={() => setViewingPO(null)}
+        onEdit={handleEditPO}
       />
 
       <ToastContainer />

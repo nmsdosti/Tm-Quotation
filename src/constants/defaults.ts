@@ -1,5 +1,6 @@
 import {
   CompanySettings,
+  PurchaseOrderStatus,
   QuotationStatus,
   ServiceScopeStage,
   ServiceTemplate,
@@ -16,12 +17,34 @@ export const QUOTATION_STATUSES: QuotationStatus[] = [
   'Expired',
 ];
 
+export const PURCHASE_ORDER_STATUSES: PurchaseOrderStatus[] = [
+  'Draft',
+  'Issued',
+  'Acknowledged',
+  'Completed',
+  'Cancelled',
+];
+
 export const DEFAULT_UNIT_TYPES = [
   'Per Day',
   'Per Job',
   'Per Machine',
   'Per Point',
   'Per Sample',
+  'Lump Sum',
+];
+
+export const DEFAULT_PO_UNIT_TYPES = [
+  'Nos',
+  'Set',
+  'Pair',
+  'Lot',
+  'Kg',
+  'Meter',
+  'Liter',
+  'Box',
+  'Per Job',
+  'Per Day',
   'Lump Sum',
 ];
 
@@ -43,6 +66,21 @@ export const DEFAULT_TERMS: string[] = [
 
 export const DEFAULT_PAYMENT_TERMS =
   '100% payment within 15 days from the date of invoice submission upon completion of job / report delivery.';
+
+export const DEFAULT_PO_TERMS: string[] = [
+  'Please quote this Purchase Order Number and Date on all invoices, delivery challans, packing lists, and correspondence.',
+  'All materials / services supplied must strictly conform to the technical specifications, quality standards, and quantities mentioned in this order.',
+  'Materials / deliverables are subject to inspection and approval at our premises / designated site. Defective or non-conforming items shall be rejected and replaced at supplier cost.',
+  'Delivery must be completed on or before the stipulated schedule. Any anticipated delay must be intimated in writing prior to the delivery due date.',
+  'Prices stated in this Purchase Order are firm and fixed until completion of the order; no price escalation shall be entertained unless amended in writing.',
+  'GST tax invoice showing valid GSTIN, HSN/SAC codes, and tax breakup must accompany the supply for timely payment processing.',
+  'Materials must be properly packed to prevent transit damage. Risk of loss or damage during transit remains with the supplier until safe delivery at destination.',
+  'Supplier warrants the supplied items / services against manufacturing defects or poor workmanship for 12 months from the date of delivery or commissioning.',
+  'TM Industrial Solution reserves the right to cancel or amend any unexecuted portion of this Purchase Order in the event of breach of delivery schedule or quality terms.',
+];
+
+export const DEFAULT_PO_PAYMENT_TERMS =
+  '100% payment within 30 days from the date of receipt and acceptance of materials / services along with a valid GST tax invoice.';
 
 export const DEFAULT_DELIVERABLES: string[] = [
   'Comprehensive technical inspection report with measured data and condition severity ratings.',
@@ -88,6 +126,14 @@ export function createDefaultCompanySettings(ownerId: string): CompanySettings {
       branch: '',
       upiId: '',
     },
+    poPrefix: 'TMIS-PO',
+    poFinancialYear: '2026-27',
+    nextPoSerialNumber: 1,
+    defaultPoGstRate: 18,
+    defaultPoDeliveryDays: 15,
+    defaultPoDeliveryAddress: '',
+    defaultPoTerms: [...DEFAULT_PO_TERMS],
+    defaultPoPaymentTerms: DEFAULT_PO_PAYMENT_TERMS,
   };
 }
 

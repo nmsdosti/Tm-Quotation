@@ -11,11 +11,16 @@ import {
   Upload,
 } from 'lucide-react';
 import { ServiceTemplateManager } from '../components/ServiceTemplateManager';
-import { DEFAULT_LOGO_PATH, DEFAULT_TERMS } from '../constants/defaults';
+import {
+  DEFAULT_LOGO_PATH,
+  DEFAULT_PO_PAYMENT_TERMS,
+  DEFAULT_PO_TERMS,
+  DEFAULT_TERMS,
+} from '../constants/defaults';
 import { useAppData } from '../context/AppDataContext';
 import { firebaseProjectInfo } from '../lib/firebase';
 import { CompanySettings } from '../types/quotation';
-import { buildQuotationNumber } from '../utils/formatters';
+import { buildPurchaseOrderNumber, buildQuotationNumber } from '../utils/formatters';
 
 export const CompanySettingsPage: React.FC = () => {
   const { settings, saveCompanySettings, uploadCompanyLogo, pushToast } = useAppData();
@@ -69,6 +74,15 @@ export const CompanySettingsPage: React.FC = () => {
     setForm({ ...form, defaultTerms: next });
   };
 
+  const movePoTerm = (idx: number, delta: number) => {
+    const target = idx + delta;
+    const currentTerms = form.defaultPoTerms || [];
+    if (target < 0 || target >= currentTerms.length) return;
+    const next = [...currentTerms];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setForm({ ...form, defaultPoTerms: next });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -77,7 +91,7 @@ export const CompanySettingsPage: React.FC = () => {
       pushToast({
         type: 'success',
         title: 'Company settings saved',
-        description: 'All future quotations and PDFs will use your updated settings.',
+        description: 'All future quotations, purchase orders, and PDFs will use your updated settings.',
       });
     } catch {
       pushToast({
@@ -94,6 +108,12 @@ export const CompanySettingsPage: React.FC = () => {
     form.quotationPrefix,
     form.financialYear,
     form.nextSerialNumber
+  );
+
+  const previewPoNo = buildPurchaseOrderNumber(
+    form.poPrefix,
+    form.poFinancialYear,
+    form.nextPoSerialNumber
   );
 
   return (
@@ -650,6 +670,235 @@ export const CompanySettingsPage: React.FC = () => {
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
               />
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Dedicated Purchase Order Settings */}
+      <section className="bg-white border-2 border-[#071D36]/15 rounded-xl p-6 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-base font-bold text-[#071D36]">
+              Purchase Order (PO) Settings &amp; Standard Terms
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Independent numbering sequence, GST defaults, delivery settings, payment terms, and
+              standard terms exclusively for Purchase Orders. Existing saved POs retain their
+              original terms.
+            </p>
+          </div>
+          <div className="px-3 py-1.5 bg-[#071D36] text-white rounded-lg text-xs whitespace-nowrap shrink-0">
+            Next PO:{' '}
+            <span className="font-mono font-bold text-[#F5B51B]">{previewPoNo}</span>
+          </div>
+        </div>
+
+        {/* PO Numbering & Tax Defaults */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">PO Prefix</label>
+            <input
+              type="text"
+              required
+              maxLength={20}
+              value={form.poPrefix}
+              onChange={(e) => setForm({ ...form, poPrefix: e.target.value.toUpperCase() })}
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              PO Financial Year
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={20}
+              value={form.poFinancialYear}
+              onChange={(e) => setForm({ ...form, poFinancialYear: e.target.value })}
+              placeholder="2026-27"
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Next PO Serial No.
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="999999"
+              required
+              value={form.nextPoSerialNumber}
+              onChange={(e) =>
+                setForm({ ...form, nextPoSerialNumber: Math.max(1, Number(e.target.value) || 1) })
+              }
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Default PO GST (%)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              required
+              value={form.defaultPoGstRate}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  defaultPoGstRate: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                })
+              }
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Delivery Lead (Days)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="365"
+              required
+              value={form.defaultPoDeliveryDays}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  defaultPoDeliveryDays: Math.min(365, Math.max(1, Number(e.target.value) || 15)),
+                })
+              }
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+        </div>
+
+        {/* Default Delivery Address & PO Payment Terms */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Default Delivery / Shipping Address (Optional)
+            </label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={form.defaultPoDeliveryAddress || ''}
+              onChange={(e) => setForm({ ...form, defaultPoDeliveryAddress: e.target.value })}
+              placeholder="Default warehouse / site delivery address for Purchase Orders (leave blank to enter per PO)..."
+              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Default PO Payment Terms
+              </label>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, defaultPoPaymentTerms: DEFAULT_PO_PAYMENT_TERMS })}
+                className="text-xs font-medium text-slate-500 hover:text-[#071D36] cursor-pointer"
+              >
+                Restore Standard
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={form.defaultPoPaymentTerms || ''}
+              onChange={(e) => setForm({ ...form, defaultPoPaymentTerms: e.target.value })}
+              placeholder="e.g., 100% payment within 30 days from receipt and inspection of material..."
+              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+            />
+          </div>
+        </div>
+
+        {/* Default PO Terms & Conditions */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#071D36]">
+                Default Purchase Order Terms &amp; Conditions
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Pre-loaded automatically into every new Purchase Order. Independent of Quotation
+                terms.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, defaultPoTerms: [...DEFAULT_PO_TERMS] })}
+                className="text-xs font-medium text-slate-500 hover:text-[#071D36] cursor-pointer"
+              >
+                Restore PO Samples
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({ ...form, defaultPoTerms: [...(form.defaultPoTerms || []), ''] })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#071D36] bg-[#F4F6F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add PO Term
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {(form.defaultPoTerms || []).map((term, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <span className="text-xs font-mono text-slate-400 w-6 text-right shrink-0">
+                  {idx + 1}.
+                </span>
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={term}
+                  onChange={(e) => {
+                    const next = [...(form.defaultPoTerms || [])];
+                    next[idx] = e.target.value;
+                    setForm({ ...form, defaultPoTerms: next });
+                  }}
+                  className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#F5B51B]"
+                />
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => movePoTerm(idx, -1)}
+                  className="p-1.5 text-slate-400 hover:text-[#071D36] disabled:opacity-30 cursor-pointer"
+                  title="Move up"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === (form.defaultPoTerms || []).length - 1}
+                  onClick={() => movePoTerm(idx, 1)}
+                  className="p-1.5 text-slate-400 hover:text-[#071D36] disabled:opacity-30 cursor-pointer"
+                  title="Move down"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      defaultPoTerms: (form.defaultPoTerms || []).filter((_, i) => i !== idx),
+                    })
+                  }
+                  className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                  title="Remove PO term"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       </section>

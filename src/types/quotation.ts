@@ -6,6 +6,13 @@ export type QuotationStatus =
   | 'Rejected'
   | 'Expired';
 
+export type PurchaseOrderStatus =
+  | 'Draft'
+  | 'Issued'
+  | 'Acknowledged'
+  | 'Completed'
+  | 'Cancelled';
+
 export interface BankDetails {
   bankName: string;
   accountName: string;
@@ -39,6 +46,15 @@ export interface CompanySettings {
   signatoryName: string;
   signatoryTitle: string;
   bankDetails: BankDetails;
+  // Independent Purchase Order Settings
+  poPrefix: string;
+  poFinancialYear: string;
+  nextPoSerialNumber: number;
+  defaultPoGstRate: number;
+  defaultPoDeliveryDays: number;
+  defaultPoDeliveryAddress: string;
+  defaultPoTerms: string[];
+  defaultPoPaymentTerms: string;
   createdAt?: Date | null;
   updatedAt?: Date | null;
 }
@@ -142,10 +158,49 @@ export interface Quotation {
   updatedAt?: Date | null;
 }
 
+export interface POLineItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  gstRate: number;
+  baseAmount: number;
+  gstAmount: number;
+  totalAmount: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  ownerId: string;
+  poNumber: string;
+  poDate: string; // YYYY-MM-DD
+  deliveryDate: string; // YYYY-MM-DD (optional)
+  subject: string;
+  referenceNumber: string;
+  preparedBy: string;
+  status: PurchaseOrderStatus;
+  customerId: string;
+  customer: CustomerSnapshot;
+  deliveryAddress: string;
+  lineItems: POLineItem[];
+  gstEnabled: boolean;
+  subtotal: number;
+  totalGst: number;
+  grandTotal: number;
+  terms: string[];
+  paymentTerms: string;
+  notes?: string;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+}
+
 export type AppRoute =
   | 'dashboard'
   | 'create'
   | 'quotations'
+  | 'create_po'
+  | 'purchase_orders'
   | 'customers'
   | 'services'
   | 'settings';

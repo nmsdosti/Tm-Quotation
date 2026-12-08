@@ -98,6 +98,36 @@
         "bankDetails": {
           "type": "object"
         },
+        "poPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "poFinancialYear": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20
+        },
+        "nextPoSerialNumber": {
+          "type": "number"
+        },
+        "defaultPoGstRate": {
+          "type": "number"
+        },
+        "defaultPoDeliveryDays": {
+          "type": "number"
+        },
+        "defaultPoDeliveryAddress": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "defaultPoTerms": {
+          "type": "array"
+        },
+        "defaultPoPaymentTerms": {
+          "type": "string",
+          "maxLength": 1000
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -372,6 +402,117 @@
         "updatedAt"
       ]
     },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Standalone Purchase Order record with independent numbering, line items, GST breakdown, payment terms, and PO terms (no Scope of Work).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "poNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "poDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "deliveryDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "referenceNumber": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "preparedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Draft",
+            "Issued",
+            "Acknowledged",
+            "Completed",
+            "Cancelled"
+          ]
+        },
+        "customerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customer": {
+          "type": "object"
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lineItems": {
+          "type": "array"
+        },
+        "gstEnabled": {
+          "type": "boolean"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "totalGst": {
+          "type": "number"
+        },
+        "grandTotal": {
+          "type": "number"
+        },
+        "terms": {
+          "type": "array"
+        },
+        "paymentTerms": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "poNumber",
+        "poDate",
+        "subject",
+        "status",
+        "customer",
+        "lineItems",
+        "gstEnabled",
+        "subtotal",
+        "totalGst",
+        "grandTotal",
+        "terms",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Authorized admin record managed out-of-band.",
@@ -388,19 +529,23 @@
   "firestore": {
     "/companySettings/{userId}": {
       "schema": { "$ref": "#/entities/CompanySettings" },
-      "description": "Per-account persistent company configuration and numbering counter."
+      "description": "Per-account persistent company configuration and independent Quotation & PO numbering counters."
     },
     "/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },
-      "description": "Customer directory documents isolated by ownerId."
+      "description": "Shared customer directory documents isolated by ownerId used by both Quotations and Purchase Orders."
     },
     "/services/{serviceId}": {
       "schema": { "$ref": "#/entities/ServiceTemplate" },
-      "description": "Reusable industrial service library documents isolated by ownerId."
+      "description": "Reusable industrial service library documents isolated by ownerId (Quotations only)."
     },
     "/quotations/{quotationId}": {
       "schema": { "$ref": "#/entities/Quotation" },
       "description": "Permanent industrial quotation records isolated by ownerId."
+    },
+    "/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Permanent Purchase Order records isolated by ownerId."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

@@ -65,7 +65,11 @@ service cloud.firestore {
         'logoUrl', 'defaultGstRate', 'quotationPrefix', 'financialYear',
         'nextSerialNumber', 'defaultValidityDays', 'defaultCompanyIntro',
         'defaultTerms', 'defaultPaymentTerms', 'signatoryName',
-        'signatoryTitle', 'bankDetails', 'createdAt', 'updatedAt'
+        'signatoryTitle', 'bankDetails',
+        'poPrefix', 'poFinancialYear', 'nextPoSerialNumber', 'defaultPoGstRate',
+        'defaultPoDeliveryDays', 'defaultPoDeliveryAddress', 'defaultPoTerms',
+        'defaultPoPaymentTerms',
+        'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.ownerId) &&
       data.ownerId == request.auth.uid &&
@@ -104,6 +108,18 @@ service cloud.firestore {
         (!('branch' in data.bankDetails) || isStringWithMax(data.bankDetails.branch, 150)) &&
         (!('upiId' in data.bankDetails) || isStringWithMax(data.bankDetails.upiId, 100))
       )) &&
+      (!('poPrefix' in data) || isNonEmptyStringWithMax(data.poPrefix, 20)) &&
+      (!('poFinancialYear' in data) || (data.poFinancialYear is string && data.poFinancialYear.size() >= 2 && data.poFinancialYear.size() <= 20)) &&
+      (!('nextPoSerialNumber' in data) || (data.nextPoSerialNumber is int && data.nextPoSerialNumber >= 1 && data.nextPoSerialNumber <= 999999)) &&
+      (!('defaultPoGstRate' in data) || (isNonNegativeNumber(data.defaultPoGstRate) && data.defaultPoGstRate <= 100)) &&
+      (!('defaultPoDeliveryDays' in data) || (data.defaultPoDeliveryDays is int && data.defaultPoDeliveryDays >= 0 && data.defaultPoDeliveryDays <= 365)) &&
+      (!('defaultPoDeliveryAddress' in data) || isStringWithMax(data.defaultPoDeliveryAddress, 500)) &&
+      (!('defaultPoTerms' in data) || (
+        data.defaultPoTerms is list &&
+        data.defaultPoTerms.size() <= 40 &&
+        (data.defaultPoTerms.size() == 0 || isStringWithMax(data.defaultPoTerms[0], 500))
+      )) &&
+      (!('defaultPoPaymentTerms' in data) || isStringWithMax(data.defaultPoPaymentTerms, 1000)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -242,6 +258,50 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidPurchaseOrderStatus(status) {
+      return status in ['Draft', 'Issued', 'Acknowledged', 'Completed', 'Cancelled'];
+    }
+
+    function isValidPurchaseOrder(data) {
+      return data.keys().hasAll([
+        'ownerId', 'poNumber', 'poDate', 'subject', 'status', 'customer',
+        'lineItems', 'gstEnabled', 'subtotal', 'totalGst', 'grandTotal',
+        'terms', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'poNumber', 'poDate', 'deliveryDate', 'subject',
+        'referenceNumber', 'preparedBy', 'status', 'customerId', 'customer',
+        'deliveryAddress', 'lineItems', 'gstEnabled', 'subtotal', 'totalGst',
+        'grandTotal', 'terms', 'paymentTerms', 'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      isNonEmptyStringWithMax(data.poNumber, 60) &&
+      data.poDate is string && data.poDate.size() >= 8 && data.poDate.size() <= 20 &&
+      (!('deliveryDate' in data) || isStringWithMax(data.deliveryDate, 20)) &&
+      isNonEmptyStringWithMax(data.subject, 300) &&
+      (!('referenceNumber' in data) || isStringWithMax(data.referenceNumber, 100)) &&
+      (!('preparedBy' in data) || isStringWithMax(data.preparedBy, 120)) &&
+      isValidPurchaseOrderStatus(data.status) &&
+      (!('customerId' in data) || data.customerId == '' || isValidId(data.customerId)) &&
+      isValidQuotationCustomer(data.customer) &&
+      (!('deliveryAddress' in data) || isStringWithMax(data.deliveryAddress, 500)) &&
+      data.lineItems is list &&
+      data.lineItems.size() <= 50 &&
+      (data.lineItems.size() == 0 || data.lineItems[0] is map) &&
+      data.gstEnabled is bool &&
+      isNonNegativeNumber(data.subtotal) &&
+      isNonNegativeNumber(data.totalGst) &&
+      isNonNegativeNumber(data.grandTotal) &&
+      data.terms is list &&
+      data.terms.size() <= 40 &&
+      (data.terms.size() == 0 || isStringWithMax(data.terms[0], 500)) &&
+      (!('paymentTerms' in data) || isStringWithMax(data.paymentTerms, 1000)) &&
+      (!('notes' in data) || isStringWithMax(data.notes, 1500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function hasValidCustomerReference(data) {
       return !('customerId' in data) ||
         data.customerId == '' ||
@@ -281,14 +341,20 @@ service cloud.firestore {
             (
               // Action 1: Increment quotation serial counter
               incoming().diff(existing()).affectedKeys().hasOnly(['nextSerialNumber', 'updatedAt']) ||
-              // Action 2: Full company profile & defaults update
+              // Action 2: Increment purchase order serial counter
+              incoming().diff(existing()).affectedKeys().hasOnly(['nextPoSerialNumber', 'updatedAt']) ||
+              // Action 3: Full company profile, quotation defaults, & purchase order defaults update
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'companyName', 'tagline', 'contactPerson', 'designation',
                 'phone', 'email', 'website', 'googleMapsUrl', 'address', 'gstin',
                 'logoUrl', 'defaultGstRate', 'quotationPrefix', 'financialYear',
                 'nextSerialNumber', 'defaultValidityDays', 'defaultCompanyIntro',
                 'defaultTerms', 'defaultPaymentTerms', 'signatoryName',
-                'signatoryTitle', 'bankDetails', 'updatedAt'
+                'signatoryTitle', 'bankDetails',
+                'poPrefix', 'poFinancialYear', 'nextPoSerialNumber', 'defaultPoGstRate',
+                'defaultPoDeliveryDays', 'defaultPoDeliveryAddress', 'defaultPoTerms',
+                'defaultPoPaymentTerms',
+                'updatedAt'
               ])
             )
           ) ||
@@ -391,6 +457,44 @@ service cloud.firestore {
           isAdmin()
         );
       allow delete: if isVerified() && isValidId(quotationId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Purchase Orders (independent numbering, line items, terms — shares common customers)
+    match /purchaseOrders/{poId} {
+      allow get: if isSignedIn() && isValidId(poId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(poId) &&
+        isValidPurchaseOrder(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasValidCustomerReference(incoming());
+      allow update: if isVerified() &&
+        isValidId(poId) &&
+        isValidPurchaseOrder(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            !(existing().status in ['Completed', 'Cancelled']) &&
+            (
+              // Action 1: Status Update
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+              // Action 2: Full Purchase Order Edit (non-terminal POs)
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'poNumber', 'poDate', 'deliveryDate', 'subject',
+                'referenceNumber', 'preparedBy', 'status', 'customerId',
+                'customer', 'deliveryAddress', 'lineItems', 'gstEnabled',
+                'subtotal', 'totalGst', 'grandTotal', 'terms',
+                'paymentTerms', 'notes', 'updatedAt'
+              ])
+            )
+          ) ||
+          isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(poId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

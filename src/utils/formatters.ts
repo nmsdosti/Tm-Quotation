@@ -1,4 +1,4 @@
-import { PricingItem } from '../types/quotation';
+import { POLineItem, PricingItem } from '../types/quotation';
 
 /**
  * Formats a number in standard Indian currency format, e.g. ₹1,45,000.00
@@ -80,6 +80,73 @@ export function calculateQuotationTotals(
     grandTotal,
     advanceAmount: safeAdvance,
     balanceAmount,
+  };
+}
+
+/**
+ * Calculates Base, GST, and Total for a single Purchase Order line item (independent of Quotations).
+ */
+export function calculatePOLineItem(
+  item: Omit<POLineItem, 'baseAmount' | 'gstAmount' | 'totalAmount'>,
+  gstEnabled: boolean
+): POLineItem {
+  const rate = Math.max(0, Number(item.rate) || 0);
+  const quantity = Math.max(0, Number(item.quantity) || 0);
+  const effectiveGstRate = gstEnabled ? Math.min(100, Math.max(0, Number(item.gstRate) || 0)) : 0;
+
+  const baseAmount = roundCurrency(rate * quantity);
+  const gstAmount = roundCurrency((baseAmount * effectiveGstRate) / 100);
+  const totalAmount = roundCurrency(baseAmount + gstAmount);
+
+  return {
+    ...item,
+    rate,
+    quantity,
+    gstRate: Math.min(100, Math.max(0, Number(item.gstRate) || 0)),
+    baseAmount,
+    gstAmount,
+    totalAmount,
+  };
+}
+
+export interface GstBreakdownRow {
+  gstRate: number;
+  taxableValue: number;
+  gstAmount: number;
+}
+
+/**
+ * Calculates Purchase Order totals and GST rate-wise breakdown cleanly from PO line items.
+ */
+export function calculatePOTotals(items: POLineItem[], gstEnabled: boolean) {
+  const computedItems = items.map((item) => calculatePOLineItem(item, gstEnabled));
+  const subtotal = roundCurrency(computedItems.reduce((acc, item) => acc + item.baseAmount, 0));
+  const totalGst = roundCurrency(computedItems.reduce((acc, item) => acc + item.gstAmount, 0));
+  const grandTotal = roundCurrency(subtotal + totalGst);
+
+  const breakdownMap = new Map<number, GstBreakdownRow>();
+  if (gstEnabled) {
+    computedItems.forEach((item) => {
+      if (item.baseAmount <= 0 && item.gstAmount <= 0) return;
+      const existing = breakdownMap.get(item.gstRate) || {
+        gstRate: item.gstRate,
+        taxableValue: 0,
+        gstAmount: 0,
+      };
+      existing.taxableValue = roundCurrency(existing.taxableValue + item.baseAmount);
+      existing.gstAmount = roundCurrency(existing.gstAmount + item.gstAmount);
+      breakdownMap.set(item.gstRate, existing);
+    });
+  }
+
+  const gstBreakdown = Array.from(breakdownMap.values()).sort((a, b) => a.gstRate - b.gstRate);
+
+  return {
+    items: computedItems,
+    subtotal,
+    totalGst,
+    grandTotal,
+    gstBreakdown,
   };
 }
 
@@ -220,6 +287,13 @@ export function addDaysISO(isoDate: string, days: number): string {
 
 export function buildQuotationNumber(prefix: string, financialYear: string, serial: number): string {
   const cleanPrefix = (prefix || 'TMIS').trim().toUpperCase();
+  const cleanFY = (financialYear || '2026-27').trim();
+  const paddedSerial = String(Math.max(1, Math.floor(serial))).padStart(3, '0');
+  return `${cleanPrefix}/${cleanFY}/${paddedSerial}`;
+}
+
+export function buildPurchaseOrderNumber(prefix: string, financialYear: string, serial: number): string {
+  const cleanPrefix = (prefix || 'TMIS-PO').trim().toUpperCase();
   const cleanFY = (financialYear || '2026-27').trim();
   const paddedSerial = String(Math.max(1, Math.floor(serial))).padStart(3, '0');
   return `${cleanPrefix}/${cleanFY}/${paddedSerial}`;

@@ -36,6 +36,8 @@ import {
 import {
   CompanySettings,
   Customer,
+  PurchaseOrder,
+  PurchaseOrderStatus,
   Quotation,
   QuotationStatus,
   ServiceScopeStage,
@@ -44,7 +46,9 @@ import {
 } from '../types/quotation';
 import {
   addDaysISO,
+  buildPurchaseOrderNumber,
   buildQuotationNumber,
+  calculatePOTotals,
   calculateQuotationTotals,
   generateSafeId,
   getTodayISO,
@@ -110,6 +114,7 @@ interface AppDataContextValue {
   customers: Customer[];
   services: ServiceTemplate[];
   quotations: Quotation[];
+  purchaseOrders: PurchaseOrder[];
   toasts: ToastMessage[];
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
@@ -138,6 +143,13 @@ interface AppDataContextValue {
   updateQuotationStatus: (id: string, status: QuotationStatus) => Promise<void>;
   duplicateQuotation: (source: Quotation) => Promise<Quotation>;
   deleteQuotation: (id: string) => Promise<void>;
+  savePurchaseOrder: (
+    data: Omit<PurchaseOrder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => Promise<PurchaseOrder>;
+  updatePurchaseOrderStatus: (id: string, status: PurchaseOrderStatus) => Promise<void>;
+  duplicatePurchaseOrder: (source: PurchaseOrder) => Promise<PurchaseOrder>;
+  deletePurchaseOrder: (id: string) => Promise<void>;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
@@ -201,6 +213,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [services, setServices] = useState<ServiceTemplate[]>([]);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const bootstrappedUidRef = useRef<string | null>(null);
@@ -226,6 +239,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setCustomers([]);
         setServices([]);
         setQuotations([]);
+        setPurchaseOrders([]);
         setSettings(createDefaultCompanySettings(''));
       }
     });
@@ -347,14 +361,21 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const uid = user.uid;
     setDataLoading(true);
 
-    let loadedFlags = { settings: false, customers: false, services: false, quotations: false };
+    let loadedFlags = {
+      settings: false,
+      customers: false,
+      services: false,
+      quotations: false,
+      purchaseOrders: false,
+    };
     const markLoaded = (key: keyof typeof loadedFlags) => {
       loadedFlags = { ...loadedFlags, [key]: true };
       if (
         loadedFlags.settings &&
         loadedFlags.customers &&
         loadedFlags.services &&
-        loadedFlags.quotations
+        loadedFlags.quotations &&
+        loadedFlags.purchaseOrders
       ) {
         setDataLoading(false);
       }
@@ -376,6 +397,30 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
               ...(d.bankDetails || {}),
             },
             defaultTerms: Array.isArray(d.defaultTerms) ? d.defaultTerms : base.defaultTerms,
+            poPrefix: typeof d.poPrefix === 'string' && d.poPrefix.trim() ? d.poPrefix : base.poPrefix,
+            poFinancialYear:
+              typeof d.poFinancialYear === 'string' && d.poFinancialYear.trim()
+                ? d.poFinancialYear
+                : base.poFinancialYear,
+            nextPoSerialNumber:
+              typeof d.nextPoSerialNumber === 'number' && d.nextPoSerialNumber >= 1
+                ? d.nextPoSerialNumber
+                : base.nextPoSerialNumber,
+            defaultPoGstRate:
+              typeof d.defaultPoGstRate === 'number' ? d.defaultPoGstRate : base.defaultPoGstRate,
+            defaultPoDeliveryDays:
+              typeof d.defaultPoDeliveryDays === 'number' && d.defaultPoDeliveryDays >= 1
+                ? d.defaultPoDeliveryDays
+                : base.defaultPoDeliveryDays,
+            defaultPoDeliveryAddress:
+              typeof d.defaultPoDeliveryAddress === 'string'
+                ? d.defaultPoDeliveryAddress
+                : base.defaultPoDeliveryAddress,
+            defaultPoTerms: Array.isArray(d.defaultPoTerms) ? d.defaultPoTerms : base.defaultPoTerms,
+            defaultPoPaymentTerms:
+              typeof d.defaultPoPaymentTerms === 'string'
+                ? d.defaultPoPaymentTerms
+                : base.defaultPoPaymentTerms,
             createdAt: toDate(d.createdAt),
             updatedAt: toDate(d.updatedAt),
           } as CompanySettings);
@@ -540,11 +585,63 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       (error) => handleFirestoreError(error, OperationType.LIST, 'quotations')
     );
 
+    const unsubPurchaseOrders = onSnapshot(
+      query(collection(db, 'purchaseOrders'), where('ownerId', '==', uid)),
+      (snap) => {
+        const list: PurchaseOrder[] = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              ownerId: d.ownerId || uid,
+              poNumber: d.poNumber || '',
+              poDate: d.poDate || '',
+              deliveryDate: d.deliveryDate || '',
+              subject: d.subject || '',
+              referenceNumber: d.referenceNumber || '',
+              preparedBy: d.preparedBy || '',
+              status: (d.status as PurchaseOrderStatus) || 'Draft',
+              customerId: d.customerId || '',
+              customer: d.customer || {
+                companyName: '',
+                address: '',
+                contactPerson: '',
+                designation: '',
+                phone: '',
+                email: '',
+                gstin: '',
+                state: '',
+              },
+              deliveryAddress: d.deliveryAddress || '',
+              lineItems: Array.isArray(d.lineItems) ? d.lineItems : [],
+              gstEnabled: typeof d.gstEnabled === 'boolean' ? d.gstEnabled : true,
+              subtotal: Number(d.subtotal) || 0,
+              totalGst: Number(d.totalGst) || 0,
+              grandTotal: Number(d.grandTotal) || 0,
+              terms: Array.isArray(d.terms) ? d.terms : [],
+              paymentTerms: d.paymentTerms || '',
+              notes: d.notes || '',
+              createdAt: toDate(d.createdAt),
+              updatedAt: toDate(d.updatedAt),
+            };
+          })
+          .sort((a, b) => {
+            const ta = b.updatedAt?.getTime() || b.createdAt?.getTime() || 0;
+            const tb = a.updatedAt?.getTime() || a.createdAt?.getTime() || 0;
+            return ta - tb;
+          });
+        setPurchaseOrders(list);
+        markLoaded('purchaseOrders');
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'purchaseOrders')
+    );
+
     return () => {
       unsubSettings();
       unsubCustomers();
       unsubServices();
       unsubQuotations();
+      unsubPurchaseOrders();
     };
   }, [authLoading, user, bootstrapWorkspace]);
 
@@ -619,6 +716,22 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
           branch: truncateString(merged.bankDetails.branch, 150),
           upiId: truncateString(merged.bankDetails.upiId, 100),
         },
+        poPrefix: truncateString((merged.poPrefix || '').trim() || 'TMIS-PO', 20),
+        poFinancialYear: truncateString((merged.poFinancialYear || '').trim() || '2026-27', 20),
+        nextPoSerialNumber: Math.max(
+          1,
+          Math.min(999999, Math.floor(Number(merged.nextPoSerialNumber) || 1))
+        ),
+        defaultPoGstRate: Math.min(100, Math.max(0, Number(merged.defaultPoGstRate) || 0)),
+        defaultPoDeliveryDays: Math.max(
+          1,
+          Math.min(365, Math.floor(Number(merged.defaultPoDeliveryDays) || 15))
+        ),
+        defaultPoDeliveryAddress: truncateString(merged.defaultPoDeliveryAddress || '', 500),
+        defaultPoTerms: (merged.defaultPoTerms || [])
+          .slice(0, 40)
+          .map((t) => truncateString(t, 500)),
+        defaultPoPaymentTerms: truncateString(merged.defaultPoPaymentTerms || '', 1000),
         updatedAt: serverTimestamp(),
       };
 
@@ -1057,6 +1170,174 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [user]
   );
 
+  const savePurchaseOrder = useCallback(
+    async (
+      data: Omit<PurchaseOrder, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+      existingId?: string
+    ): Promise<PurchaseOrder> => {
+      if (!user) throw new Error('Not authenticated');
+
+      const computed = calculatePOTotals(data.lineItems, data.gstEnabled);
+
+      const sanitizedCustomer = {
+        companyName: truncateString(data.customer.companyName.trim() || 'Customer', 200),
+        address: truncateString(data.customer.address, 500),
+        contactPerson: truncateString(data.customer.contactPerson, 150),
+        designation: truncateString(data.customer.designation, 150),
+        phone: truncateString(data.customer.phone, 40),
+        email: truncateString(data.customer.email, 150),
+        gstin: truncateString(data.customer.gstin.toUpperCase(), 30),
+        state: truncateString(data.customer.state, 80),
+      };
+
+      const sanitizedLineItems = computed.items.slice(0, 60).map((item) => ({
+        id: item.id || generateSafeId('poitem'),
+        description: truncateString(item.description.trim() || 'Item', 300),
+        quantity: item.quantity,
+        unit: truncateString(item.unit.trim() || 'Nos', 50),
+        rate: item.rate,
+        gstRate: item.gstRate,
+        baseAmount: item.baseAmount,
+        gstAmount: item.gstAmount,
+        totalAmount: item.totalAmount,
+      }));
+
+      const commonFields = {
+        poNumber: truncateString(data.poNumber.trim(), 60),
+        poDate: truncateString(data.poDate, 20),
+        deliveryDate: truncateString(data.deliveryDate || '', 20),
+        subject: truncateString(data.subject.trim() || 'Purchase Order', 300),
+        referenceNumber: truncateString(data.referenceNumber || '', 100),
+        preparedBy: truncateString(data.preparedBy || '', 120),
+        status: data.status,
+        customerId: data.customerId ? truncateString(data.customerId, 128) : '',
+        customer: sanitizedCustomer,
+        deliveryAddress: truncateString(data.deliveryAddress || '', 500),
+        lineItems: sanitizedLineItems,
+        gstEnabled: Boolean(data.gstEnabled),
+        subtotal: computed.subtotal,
+        totalGst: computed.totalGst,
+        grandTotal: computed.grandTotal,
+        terms: data.terms
+          .map((t) => truncateString(t.trim(), 500))
+          .filter(Boolean)
+          .slice(0, 40),
+        paymentTerms: truncateString(data.paymentTerms || '', 1000),
+        notes: truncateString(data.notes || '', 1500),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (existingId) {
+        try {
+          await updateDoc(doc(db, 'purchaseOrders', existingId), commonFields);
+          return {
+            id: existingId,
+            ownerId: user.uid,
+            ...commonFields,
+            updatedAt: new Date(),
+          } as PurchaseOrder;
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, `purchaseOrders/${existingId}`);
+        }
+      } else {
+        const newId = generateSafeId('po');
+        try {
+          await setDoc(doc(db, 'purchaseOrders', newId), {
+            ownerId: user.uid,
+            ...commonFields,
+            createdAt: serverTimestamp(),
+          });
+
+          // Increment Purchase Order serial counter independently of Quotation counter
+          const nextPoSerial = Math.max(1, (settings.nextPoSerialNumber || 1) + 1);
+          await updateDoc(doc(db, 'companySettings', user.uid), {
+            nextPoSerialNumber: nextPoSerial,
+            updatedAt: serverTimestamp(),
+          });
+
+          return {
+            id: newId,
+            ownerId: user.uid,
+            ...commonFields,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          } as PurchaseOrder;
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, `purchaseOrders/${newId}`);
+        }
+      }
+    },
+    [user, settings.nextPoSerialNumber]
+  );
+
+  const updatePurchaseOrderStatus = useCallback(
+    async (id: string, status: PurchaseOrderStatus) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        await updateDoc(doc(db, 'purchaseOrders', id), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `purchaseOrders/${id}`);
+      }
+    },
+    [user]
+  );
+
+  const duplicatePurchaseOrder = useCallback(
+    async (source: PurchaseOrder): Promise<PurchaseOrder> => {
+      const today = getTodayISO();
+      const deliveryDate = addDaysISO(today, settings.defaultPoDeliveryDays || 15);
+      const nextNum = buildPurchaseOrderNumber(
+        settings.poPrefix,
+        settings.poFinancialYear,
+        settings.nextPoSerialNumber || 1
+      );
+
+      const customerExists = source.customerId
+        ? customers.some((c) => c.id === source.customerId)
+        : false;
+
+      return savePurchaseOrder({
+        poNumber: nextNum,
+        poDate: today,
+        deliveryDate,
+        subject: source.subject,
+        referenceNumber: source.referenceNumber || '',
+        preparedBy: source.preparedBy || settings.contactPerson,
+        status: 'Draft',
+        customerId: customerExists ? source.customerId : '',
+        customer: { ...source.customer },
+        deliveryAddress: source.deliveryAddress || '',
+        lineItems: source.lineItems.map((item) => ({
+          ...item,
+          id: generateSafeId('poitem'),
+        })),
+        gstEnabled: source.gstEnabled,
+        subtotal: source.subtotal,
+        totalGst: source.totalGst,
+        grandTotal: source.grandTotal,
+        terms: [...source.terms],
+        paymentTerms: source.paymentTerms,
+        notes: source.notes || '',
+      });
+    },
+    [settings, customers, savePurchaseOrder]
+  );
+
+  const deletePurchaseOrder = useCallback(
+    async (id: string) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        await deleteDoc(doc(db, 'purchaseOrders', id));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `purchaseOrders/${id}`);
+      }
+    },
+    [user]
+  );
+
   return (
     <AppDataContext.Provider
       value={{
@@ -1069,6 +1350,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         customers,
         services,
         quotations,
+        purchaseOrders,
         toasts,
         pushToast,
         dismissToast,
@@ -1084,6 +1366,10 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateQuotationStatus,
         duplicateQuotation,
         deleteQuotation,
+        savePurchaseOrder,
+        updatePurchaseOrderStatus,
+        duplicatePurchaseOrder,
+        deletePurchaseOrder,
       }}
     >
       {children}
